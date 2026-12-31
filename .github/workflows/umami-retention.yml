@@ -1,0 +1,38 @@
+name: Delete old statistics
+
+# Deletes visit statistics after 24 months (../umami-retention.sql). Uses what
+# the backup already has: the umami_app role, which owns the `umami` schema
+# and cannot read a single table of the Splitshape app. No new secret, no new
+# permission. See infra/umami/RUNBOOK.md, section 10, in the splitshape repo.
+on:
+  schedule:
+    - cron: "17 1 * * 0" # Sunday 01:17 UTC, two hours before the weekly backup
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umami-retention
+
+env:
+  # dry_run only counts. Going over to write is a change of this line in a PR of its own.
+  RETENTION_MODE: dry_run
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Delete visits older than 24 months
+        env:
+          DIRECT_DATABASE_URL: ${{ secrets.DIRECT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          # `schema=` is Prisma's own parameter, psql refuses it: same line as in backup-umami.yml.
+          URL="$(echo "$DIRECT_DATABASE_URL" | sed -E 's/([?&])schema=[^&]*&?/\1/; s/[?&]$//')"
+          docker run --rm -v "$PWD/.github/umami-retention.sql:/retention.sql:ro" postgres:17 \
+            psql "$URL" -X -q -v ON_ERROR_STOP=1 -v mode="$RETENTION_MODE" -f /retention.sql
