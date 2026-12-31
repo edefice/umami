@@ -17,7 +17,7 @@ concurrency:
 
 env:
   # dry_run only counts. Going over to write is a change of this line in a PR of its own.
-  RETENTION_MODE: dry_run
+  RETENTION_MODE: write
 
 jobs:
   delete:
